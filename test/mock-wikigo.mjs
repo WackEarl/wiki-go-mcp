@@ -6,9 +6,9 @@ import crypto from "node:crypto";
 export function startMock({ users, privateWiki = true } = {}) {
   const docs = new Map(); // pfad -> markdown
   docs.set("/", "# Startseite\n\nWillkommen im Wiki.\n");
-  docs.set("/netzwerk", "# Netzwerk\n\nUebersicht.\n");
-  docs.set("/netzwerk/npm", "# NPM\n\nProxy. Tabelle:\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n");
-  docs.set("/dienste-und-container/mcp-hub", "# MCP-Hub\n\nHub.\n");
+  docs.set("/guides", "# Guides\n\nOverview.\n");
+  docs.set("/guides/proxy", "# Proxy\n\nProxy. Tabelle:\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n");
+  docs.set("/docs/example", "# Example\n\nSample page.\n");
   const sessions = new Map(); // token -> {username, role}
   const log = [];
   let failNextWith401 = 0;

@@ -44,8 +44,7 @@ function encodeDocPath(docPath) {
 }
 
 export class WikiGoClient {
-  constructor({ baseUrl, username, password, account }) {
-    this.account = account;
+  constructor({ baseUrl, username, password }) {
     this.username = username;
     this.password = password;
     this.baseUrl = null;
@@ -64,7 +63,7 @@ export class WikiGoClient {
       }
     }
     if (!this.configError && (!username || !password)) {
-      this.configError = `Zugangsdaten fuer das Konto ${account} fehlen (Umgebungsvariablen pruefen).`;
+      this.configError = "WIKIGO_USER oder WIKIGO_PASSWORD fehlt.";
     }
     this.cookie = null;
     this.loginPromise = null;
@@ -80,7 +79,7 @@ export class WikiGoClient {
     if (this.loginPromise) return this.loginPromise;
     if (Date.now() < this.loginBlockedUntil) {
       throw new WikiGoError(
-        `Anmeldung fuer Konto ${this.account} ist nach einem Fehlversuch vorerst gesperrt (Schutz vor Login-Sperre in Wiki-Go).`,
+        "Anmeldung ist nach einem Fehlversuch vorerst gesperrt (Schutz vor Login-Sperre in Wiki-Go).",
       );
     }
     this.loginPromise = this.doLogin().finally(() => {
@@ -111,13 +110,13 @@ export class WikiGoClient {
     }
     if (res.status === 429) {
       this.loginBlockedUntil = Date.now() + 10 * 60 * 1000;
-      throw new WikiGoError(`Anmeldung fuer Konto ${this.account} gesperrt (HTTP 429, zu viele Fehlversuche).`, 429);
+      throw new WikiGoError("Anmeldung gesperrt (HTTP 429, zu viele Fehlversuche).", 429);
     }
     if (res.status !== 200 || !body || body.success !== true) {
       // Nach einem Fehlschlag 60 s keine neue Anmeldung, damit das Konto/die IP nicht gesperrt wird.
       this.loginBlockedUntil = Date.now() + 60 * 1000;
       throw new WikiGoError(
-        `Anmeldung bei Wiki-Go fehlgeschlagen fuer Konto ${this.account} (HTTP ${res.status}). Benutzername und Passwort in den Template-Feldern pruefen.`,
+        `Anmeldung bei Wiki-Go fehlgeschlagen (HTTP ${res.status}). Benutzername und Passwort in den Umgebungsvariablen pruefen.`,
         res.status,
       );
     }

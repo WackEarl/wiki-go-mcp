@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-// wikigo-mcp: kleiner MCP-Server (stdio) fuer Wiki-Go.
+// wiki-go-mcp: kleiner MCP-Server (stdio) fuer Wiki-Go.
 // Modus ueber WIKIGO_MODE:
-//   read  -> Konto bots  (Viewer):  list_pages, read_page, search_pages
-//   write -> Konto lucky (Editor): zusaetzlich create_page, save_page, move_page, delete_page
-// Umgebungsvariablen: WIKIGO_URL, WIKIGO_BOTS_USER, WIKIGO_BOTS_PASSWORD,
-//                     WIKIGO_LUCKY_USER, WIKIGO_LUCKY_PASSWORD
+//   read  -> Viewer-Werkzeuge: list_pages, read_page, search_pages
+//   write -> zusaetzlich create_page, save_page, move_page, delete_page
+// Umgebungsvariablen: WIKIGO_URL, WIKIGO_USER, WIKIGO_PASSWORD
 // Passwoerter werden nie ausgegeben oder geloggt.
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -20,13 +19,11 @@ if (MODE !== "read" && MODE !== "write") {
   process.exit(1);
 }
 const WRITE = MODE === "write";
-const ACCOUNT = WRITE ? "lucky" : "bots";
 
 const client = new WikiGoClient({
   baseUrl: process.env.WIKIGO_URL,
-  username: WRITE ? process.env.WIKIGO_LUCKY_USER : process.env.WIKIGO_BOTS_USER,
-  password: WRITE ? process.env.WIKIGO_LUCKY_PASSWORD : process.env.WIKIGO_BOTS_PASSWORD,
-  account: ACCOUNT,
+  username: process.env.WIKIGO_USER,
+  password: process.env.WIKIGO_PASSWORD,
 });
 
 const MAX_CONTENT_CHARS = 2_000_000;
@@ -206,7 +203,7 @@ async function deletePage(docPath) {
 
 const server = new McpServer({ name: WRITE ? "wikigo-write" : "wikigo", version: "0.1.0" });
 
-const pathArg = z.string().min(1).describe('Wiki-Pfad der Seite, z. B. "/dienste-und-container/mcp-hub" oder "/" fuer die Startseite');
+const pathArg = z.string().min(1).describe('Wiki-Pfad der Seite, z. B. "/docs/example" oder "/" fuer die Startseite');
 
 function wrap(fn) {
   return async (args) => {
@@ -288,7 +285,7 @@ if (WRITE) {
         target_parent: z
           .string()
           .optional()
-          .describe('Zielordner, z. B. "/netzwerk" oder "/" fuer die oberste Ebene. Weglassen = gleicher Ordner.'),
+          .describe('Zielordner, z. B. "/guides" oder "/" fuer die oberste Ebene. Weglassen = gleicher Ordner.'),
         new_slug: z.string().optional().describe("Neuer Ordnername (Slug) der Seite, ohne Schraegstriche"),
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },

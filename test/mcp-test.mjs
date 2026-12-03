@@ -8,8 +8,8 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const serverPath = path.join(here, "..", "server.mjs");
-const PW_BOTS = "pw-bots-" + Math.random().toString(36).slice(2);
-const PW_LUCKY = "pw-lucky-" + Math.random().toString(36).slice(2);
+const PW_VIEWER = "pw-viewer-" + Math.random().toString(36).slice(2);
+const PW_EDITOR = "pw-editor-" + Math.random().toString(36).slice(2);
 
 let passed = 0, failed = 0;
 function check(name, cond, extra = "") {
@@ -25,10 +25,8 @@ async function connect(mock, mode, extraEnv = {}) {
       PATH: process.env.PATH,
       WIKIGO_URL: mock.url,
       WIKIGO_MODE: mode,
-      WIKIGO_BOTS_USER: "bots",
-      WIKIGO_BOTS_PASSWORD: PW_BOTS,
-      WIKIGO_LUCKY_USER: "lucky",
-      WIKIGO_LUCKY_PASSWORD: PW_LUCKY,
+      WIKIGO_USER: mode === "write" ? "editor" : "viewer",
+      WIKIGO_PASSWORD: mode === "write" ? PW_EDITOR : PW_VIEWER,
       ...extraEnv,
     },
     stderr: "pipe",
@@ -43,22 +41,22 @@ async function connect(mock, mode, extraEnv = {}) {
 const text = (r) => r.content.map((c) => c.text).join("\n");
 
 const mock = await startMock({
-  users: { bots: { password: PW_BOTS, role: "viewer" }, lucky: { password: PW_LUCKY, role: "editor" } },
+  users: { viewer: { password: PW_VIEWER, role: "viewer" }, editor: { password: PW_EDITOR, role: "editor" } },
 });
 
 
 console.log("== Parser (documents/list und Startseite in der Suche)");
 check("documents:null wird zur Startseite", JSON.stringify(normalizeDocumentList({ success: true, documents: null })) === JSON.stringify([{ path: "/", title: "Startseite" }]));
 check("documents:[] ebenfalls", JSON.stringify(normalizeDocumentList({ success: true, documents: [] })) === JSON.stringify([{ path: "/", title: "Startseite" }]));
-const listed = normalizeDocumentList({ success: true, documents: [{ title: "NPM", path: "/netzwerk/npm" }] });
-check("bestehende Seiten plus Startseite", listed.length === 2 && listed[0].path === "/" && listed[1].path === "/netzwerk/npm", JSON.stringify(listed));
+const listed = normalizeDocumentList({ success: true, documents: [{ title: "Proxy", path: "/guides/proxy" }] });
+check("bestehende Seiten plus Startseite", listed.length === 2 && listed[0].path === "/" && listed[1].path === "/guides/proxy", JSON.stringify(listed));
 check("success false -> null", normalizeDocumentList({ success: false, documents: null }) === null);
 const homeHits = mergeHomeSearchResult([], "Willkommen", "# Startseite\n\nWillkommen im Wiki.\n");
 check("Suche ergaenzt die Startseite", homeHits.length === 1 && homeHits[0].path === "/" && homeHits[0].title === "Startseite", JSON.stringify(homeHits));
 check("Suche ohne Treffer auf der Startseite bleibt leer", mergeHomeSearchResult([], "LeoMoon", "# Startseite\n\nWillkommen im Wiki.\n").length === 0);
 check("vorhandener API-Treffer / wird nicht verdoppelt", mergeHomeSearchResult([{ title: "Home", path: "/", excerpt: "x" }], "Willkommen", "# Startseite\n\nWillkommen im Wiki.\n").length === 1);
 
-console.log("== wikigo (read, Konto bots)");
+console.log("== wikigo (read)");
 const r = await connect(mock, "read");
 const tools = (await r.client.listTools()).tools.map((t) => t.name).sort();
 check("Tools nur lesend", JSON.stringify(tools) === JSON.stringify(["list_pages", "read_page", "search_pages"]), tools.join(","));
@@ -67,17 +65,17 @@ let res = await r.client.callTool({ name: "list_pages", arguments: {} });
 let data = JSON.parse(text(res));
 check("list_pages liefert 4 Seiten", data.pages.length === 4, JSON.stringify(data));
 check("list_pages aus Seitenleiste", data.quelle.startsWith("Seitenleiste"));
-check("list_pages enthaelt /netzwerk/npm", data.pages.some((p) => p.path === "/netzwerk/npm" && p.title === "NPM"));
+check("list_pages enthaelt /guides/proxy", data.pages.some((p) => p.path === "/guides/proxy" && p.title === "Proxy"));
 
-res = await r.client.callTool({ name: "read_page", arguments: { path: "/netzwerk/npm" } });
+res = await r.client.callTool({ name: "read_page", arguments: { path: "/guides/proxy" } });
 data = JSON.parse(text(res));
 check("read_page Viewer: aus HTML gewandelt", data.format === "markdown-aus-html");
-check("read_page Viewer: Ueberschrift", data.markdown.includes("# NPM"), data.markdown);
+check("read_page Viewer: Ueberschrift", data.markdown.includes("# Proxy"), data.markdown);
 check("read_page Viewer: Tabelle", /\|\s*A\s*\|\s*B\s*\|/.test(data.markdown), data.markdown);
 
-res = await r.client.callTool({ name: "read_page", arguments: { path: "netzwerk" } });
+res = await r.client.callTool({ name: "read_page", arguments: { path: "guides" } });
 data = JSON.parse(text(res));
-check("read_page ohne fuehrenden Schraegstrich", data.path === "/netzwerk");
+check("read_page ohne fuehrenden Schraegstrich", data.path === "/guides");
 
 res = await r.client.callTool({ name: "read_page", arguments: { path: "/gibt-es-nicht" } });
 check("read_page unbekannt -> Fehler", res.isError === true && /nicht gefunden/.test(text(res)), text(res));
@@ -89,7 +87,7 @@ for (const bad of ["/../etc", "/a/../../b", "/a//b", "..", "/a\\b", "/a?b", "/%2
 
 res = await r.client.callTool({ name: "search_pages", arguments: { query: "proxy" } });
 data = JSON.parse(text(res));
-check("search_pages findet NPM", data.some((x) => x.path === "/netzwerk/npm"), JSON.stringify(data));
+check("search_pages findet Proxy", data.some((x) => x.path === "/guides/proxy"), JSON.stringify(data));
 
 res = await r.client.callTool({ name: "search_pages", arguments: { query: "Willkommen" } });
 data = JSON.parse(text(res));
@@ -107,10 +105,10 @@ mock.failNext(1);
 res = await r.client.callTool({ name: "search_pages", arguments: { query: "proxy" } });
 check("nach 401 neu angemeldet", !res.isError, text(res));
 
-check("kein Passwort in stderr (read)", !r.stderr().includes(PW_BOTS) && !r.stderr().includes(PW_LUCKY));
+check("kein Passwort in stderr (read)", !r.stderr().includes(PW_VIEWER) && !r.stderr().includes(PW_EDITOR));
 await r.client.close();
 
-console.log("== wikigo-write (write, Konto lucky)");
+console.log("== wikigo-write (write)");
 const w = await connect(mock, "write");
 const wtools = (await w.client.listTools()).tools.map((t) => t.name).sort();
 check("Tools inkl. Schreiben", JSON.stringify(wtools) === JSON.stringify(["create_page", "delete_page", "list_pages", "move_page", "read_page", "save_page", "search_pages"]), wtools.join(","));
@@ -127,44 +125,44 @@ check("list_pages Editor bei documents:null", data.quelle === "api/documents/lis
 mock.docs.clear();
 for (const [k, v] of snapshot) mock.docs.set(k, v);
 
-res = await w.client.callTool({ name: "read_page", arguments: { path: "/netzwerk/npm" } });
+res = await w.client.callTool({ name: "read_page", arguments: { path: "/guides/proxy" } });
 data = JSON.parse(text(res));
-check("read_page Editor: Quelltext", data.format === "markdown-quelle" && data.markdown === mock.docs.get("/netzwerk/npm"));
+check("read_page Editor: Quelltext", data.format === "markdown-quelle" && data.markdown === mock.docs.get("/guides/proxy"));
 
-res = await w.client.callTool({ name: "create_page", arguments: { path: "/meta/neu", title: "Neu", content: "# Neu\n\nHallo **Welt**\n" } });
-check("create_page", !res.isError && mock.docs.get("/meta/neu") === "# Neu\n\nHallo **Welt**\n", text(res));
+res = await w.client.callTool({ name: "create_page", arguments: { path: "/notes/new", title: "Neu", content: "# Neu\n\nHallo **Welt**\n" } });
+check("create_page", !res.isError && mock.docs.get("/notes/new") === "# Neu\n\nHallo **Welt**\n", text(res));
 
-res = await w.client.callTool({ name: "create_page", arguments: { path: "/meta/neu", title: "Neu" } });
+res = await w.client.callTool({ name: "create_page", arguments: { path: "/notes/new", title: "Neu" } });
 check("create_page doppelt -> Fehler 409", res.isError === true && /existiert schon/.test(text(res)), text(res));
 
-res = await w.client.callTool({ name: "save_page", arguments: { path: "/meta/neu", markdown: "# Neu\n\nGeaendert\n" } });
-check("save_page", !res.isError && mock.docs.get("/meta/neu") === "# Neu\n\nGeaendert\n", text(res));
+res = await w.client.callTool({ name: "save_page", arguments: { path: "/notes/new", markdown: "# Neu\n\nGeaendert\n" } });
+check("save_page", !res.isError && mock.docs.get("/notes/new") === "# Neu\n\nGeaendert\n", text(res));
 
-res = await w.client.callTool({ name: "save_page", arguments: { path: "/meta/fehlt", markdown: "x" } });
-check("save_page auf fehlende Seite -> Fehler, legt nichts an", res.isError === true && !mock.docs.has("/meta/fehlt"), text(res));
+res = await w.client.callTool({ name: "save_page", arguments: { path: "/notes/missing", markdown: "x" } });
+check("save_page auf fehlende Seite -> Fehler, legt nichts an", res.isError === true && !mock.docs.has("/notes/missing"), text(res));
 
-res = await w.client.callTool({ name: "move_page", arguments: { source_path: "/meta/neu", target_parent: "/netzwerk" } });
-check("move_page", !res.isError && mock.docs.has("/netzwerk/neu") && !mock.docs.has("/meta/neu"), text(res));
+res = await w.client.callTool({ name: "move_page", arguments: { source_path: "/notes/new", target_parent: "/guides" } });
+check("move_page", !res.isError && mock.docs.has("/guides/new") && !mock.docs.has("/notes/new"), text(res));
 
-res = await w.client.callTool({ name: "move_page", arguments: { source_path: "/netzwerk/neu", new_slug: "boese/slug" } });
+res = await w.client.callTool({ name: "move_page", arguments: { source_path: "/guides/new", new_slug: "boese/slug" } });
 check("move_page mit ungueltigem Slug -> Fehler", res.isError === true, text(res));
 
-res = await w.client.callTool({ name: "delete_page", arguments: { path: "/netzwerk/neu" } });
-check("delete_page", !res.isError && !mock.docs.has("/netzwerk/neu"), text(res));
+res = await w.client.callTool({ name: "delete_page", arguments: { path: "/guides/new" } });
+check("delete_page", !res.isError && !mock.docs.has("/guides/new"), text(res));
 
 res = await w.client.callTool({ name: "delete_page", arguments: { path: "/" } });
 check("Startseite loeschen -> Fehler", res.isError === true, text(res));
 await w.client.close();
 
 console.log("== Fehlerfaelle");
-const bad = await connect(mock, "read", { WIKIGO_BOTS_PASSWORD: "falsch-" + PW_BOTS });
+const bad = await connect(mock, "read", { WIKIGO_PASSWORD: "falsch-" + PW_VIEWER });
 const before = mock.loginAttempts();
 res = await bad.client.callTool({ name: "search_pages", arguments: { query: "x" } });
 check("falsches Passwort -> Fehler", res.isError === true && /Anmeldung bei Wiki-Go fehlgeschlagen/.test(text(res)), text(res));
-check("Fehlermeldung ohne Passwort", !text(res).includes(PW_BOTS) && !text(res).includes("falsch-"));
+check("Fehlermeldung ohne Passwort", !text(res).includes(PW_VIEWER) && !text(res).includes("falsch-"));
 res = await bad.client.callTool({ name: "search_pages", arguments: { query: "x" } });
 check("kein zweiter Login-Versuch innerhalb der Sperrzeit", mock.loginAttempts() === before + 1, `Versuche: ${mock.loginAttempts() - before}`);
-check("kein Passwort in stderr", !bad.stderr().includes(PW_BOTS));
+check("kein Passwort in stderr", !bad.stderr().includes(PW_VIEWER));
 await bad.client.close();
 
 const nourl = await connect(mock, "read", { WIKIGO_URL: "" });
