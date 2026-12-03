@@ -1,13 +1,42 @@
 {
-  "name": "wikigo-mcp",
+  "name": "wiki-go-mcp",
   "version": "0.1.0",
-  "description": "MCP-Server (stdio) fuer Wiki-Go: wikigo (nur lesen, Konto bots) und wikigo-write (Konto lucky)",
+  "description": "stdio MCP server for Wiki-Go, with a read-only mode and a write mode",
   "type": "module",
-  "private": true,
   "main": "server.mjs",
-  "scripts": {
-    "test": "node test/mcp-test.mjs"
+  "bin": {
+    "wiki-go-mcp": "server.mjs"
   },
+  "files": [
+    "server.mjs",
+    "wikigo-client.mjs",
+    "wiki-parse.mjs",
+    "html-tools.mjs",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node test/mcp-test.mjs",
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WackEarl/wiki-go-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/WackEarl/wiki-go-mcp/issues"
+  },
+  "homepage": "https://github.com/WackEarl/wiki-go-mcp#readme",
+  "keywords": [
+    "mcp",
+    "wiki-go",
+    "wiki"
+  ],
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "node-html-parser": "9.0.10",
