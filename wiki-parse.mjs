@@ -1,5 +1,5 @@
-// Hilfen fuer Wiki-Go-Antworten.
-// Suche und documents/list folgen leomoon-studios/wiki-go 1.9.7
+// Helpers for Wiki-Go responses.
+// Search and documents/list follow leomoon-studios/wiki-go 1.9.7
 // (internal/handlers/search.go, internal/handlers/files.go).
 
 export function parseSearchQuery(query) {
@@ -91,8 +91,8 @@ export function extractExcerpt(content, terms) {
   return excerpt;
 }
 
-// Wiki-Go 1.9.7 serialisiert eine leere Slice als documents:null, nicht als [].
-// Die Startseite liegt oft nicht in der Liste (Walk relativ "." / LogicalPath "/").
+// Wiki-Go 1.9.7 serializes an empty slice as documents:null, not as [].
+// The home page is often missing from the list (Walk relative to "." / LogicalPath "/").
 export function normalizeDocumentList(data) {
   if (!data || data.success !== true) return null;
   const raw = Array.isArray(data.documents) ? data.documents : [];
@@ -101,13 +101,13 @@ export function normalizeDocumentList(data) {
     if (!d || typeof d.path !== "string" || !d.path) continue;
     pages.push({ path: d.path, title: typeof d.title === "string" && d.title ? d.title : "" });
   }
-  if (!pages.some((p) => p.path === "/")) pages.unshift({ path: "/", title: "Startseite" });
+  if (!pages.some((p) => p.path === "/")) pages.unshift({ path: "/", title: "Home" });
   pages.sort((a, b) => a.path.localeCompare(b.path));
   return pages;
 }
 
-// Wiki-Go 1.9.7 searchDocumentPath schliesst die Startseite (Pfad "/") aus.
-// Wenn der API-Treffer die Startseite nicht enthaelt, ergaenzen wir sie aus dem Inhalt.
+// Wiki-Go 1.9.7 searchDocumentPath excludes the home page (path "/").
+// If the API results do not include the home page, add it from the page content.
 export function mergeHomeSearchResult(results, query, homeMarkdown) {
   const pages = Array.isArray(results) ? results.slice() : [];
   if (pages.some((p) => p && p.path === "/")) return pages;

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// wiki-go-mcp: kleiner MCP-Server (stdio) fuer Wiki-Go.
-// Modus ueber WIKIGO_MODE:
-//   read  -> Viewer-Werkzeuge: list_pages, read_page, search_pages
-//   write -> zusaetzlich create_page, save_page, move_page, delete_page
-// Umgebungsvariablen: WIKIGO_URL, WIKIGO_USER, WIKIGO_PASSWORD
-// Passwoerter werden nie ausgegeben oder geloggt.
+// wiki-go-mcp: small stdio MCP server for Wiki-Go.
+// Mode is set with WIKIGO_MODE:
+//   read  -> viewer tools: list_pages, read_page, search_pages
+//   write -> also create_page, save_page, move_page, delete_page
+// Environment: WIKIGO_URL, WIKIGO_USER, WIKIGO_PASSWORD
+// Passwords are never printed or logged.
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -15,7 +15,7 @@ import { mergeHomeSearchResult, normalizeDocumentList } from "./wiki-parse.mjs";
 
 const MODE = (process.env.WIKIGO_MODE || "read").toLowerCase();
 if (MODE !== "read" && MODE !== "write") {
-  console.error("WIKIGO_MODE muss read oder write sein.");
+  console.error("WIKIGO_MODE must be read or write.");
   process.exit(1);
 }
 const WRITE = MODE === "write";
@@ -35,7 +35,7 @@ function jsonResult(obj) {
   return textResult(JSON.stringify(obj, null, 2));
 }
 function errorResult(err) {
-  const message = err instanceof WikiGoError ? err.message : `Unerwarteter Fehler: ${err?.name ?? "Error"}`;
+  const message = err instanceof WikiGoError ? err.message : `Unexpected error: ${err?.name ?? "Error"}`;
   return { content: [{ type: "text", text: message }], isError: true };
 }
 
@@ -50,13 +50,13 @@ function apiMessage(text) {
 
 function fail(status, text, what) {
   const detail = apiMessage(text);
-  return new WikiGoError(`${what} fehlgeschlagen (HTTP ${status})${detail ? ": " + detail : ""}.`, status);
+  return new WikiGoError(`${what} failed (HTTP ${status})${detail ? ": " + detail : ""}.`, status);
 }
 
-// ---------- Lesen ----------
+// ---------- Read ----------
 
 async function getSource(docPath) {
-  // Nur Editor/Admin: liefert den Markdown-Quelltext.
+  // Editor/admin only: returns the Markdown source.
   return client.request("GET", client.encodePath("/api/source", docPath), { accept: "text/plain" });
 }
 
@@ -67,35 +67,35 @@ async function getPageHtml(docPath) {
 async function listPages() {
   if (WRITE) {
     const res = await client.request("GET", "/api/documents/list", { accept: "application/json" });
-    // Editor/Admin: 200 mit {success:true, documents:[...]} oder documents:null
-    // (leere Go-Slice). Viewer bekommt 401; dann Seitenleiste.
+    // Editor/admin: 200 with {success:true, documents:[...]} or documents:null
+    // (empty Go slice). A viewer gets 401; then fall back to the sidebar.
     if (res.status === 200) {
-      const pages = normalizeDocumentList(parseJson(res.text, "Seitenliste"));
-      if (pages) return { quelle: "api/documents/list", pages };
+      const pages = normalizeDocumentList(parseJson(res.text, "page list"));
+      if (pages) return { source: "api/documents/list", pages };
     }
-    // Faellt bei Fehler auf die Seitenleiste zurueck.
+    // Fall back to the sidebar if the API list cannot be used.
   }
   const res = await getPageHtml("/");
-  if (res.status !== 200) throw fail(res.status, res.text, "Seitenliste");
-  return { quelle: "Seitenleiste (HTML)", pages: extractNavPages(res.text) };
+  if (res.status !== 200) throw fail(res.status, res.text, "Listing pages");
+  return { source: "sidebar (HTML)", pages: extractNavPages(res.text) };
 }
 
 async function readPage(docPath) {
   if (WRITE) {
     const res = await getSource(docPath);
-    if (res.status === 200) return { path: docPath, format: "markdown-quelle", markdown: res.text };
-    if (res.status !== 401 && res.status !== 403) throw fail(res.status, res.text, "Seite lesen");
+    if (res.status === 200) return { path: docPath, format: "markdown-source", markdown: res.text };
+    if (res.status !== 401 && res.status !== 403) throw fail(res.status, res.text, "Reading page");
   }
   const res = await getPageHtml(docPath);
-  if (res.status === 404) throw new WikiGoError(`Seite nicht gefunden: ${docPath}`, 404);
-  if (res.status !== 200) throw fail(res.status, res.text, "Seite lesen");
+  if (res.status === 404) throw new WikiGoError(`Page not found: ${docPath}`, 404);
+  if (res.status !== 200) throw fail(res.status, res.text, "Reading page");
   const markdown = htmlContentToMarkdown(res.text);
-  if (markdown === null) throw new WikiGoError("Seiteninhalt nicht gefunden (kein markdown-content im HTML).");
+  if (markdown === null) throw new WikiGoError("Page content not found (no markdown-content in the HTML).");
   return {
     path: docPath,
     title: extractPageTitle(res.text),
-    format: "markdown-aus-html",
-    hinweis: "Aus dem gerenderten HTML gewandelt, kann vom Quelltext abweichen (z. B. Frontmatter, Wiki-Go-Shortcodes).",
+    format: "markdown-from-html",
+    note: "Converted from rendered HTML; may differ from the source (for example front matter or Wiki-Go shortcodes).",
     markdown,
   };
 }
@@ -104,7 +104,7 @@ async function readHomeMarkdown() {
   if (WRITE) {
     const res = await getSource("/");
     if (res.status === 200) return res.text;
-    if (res.status !== 401 && res.status !== 403) throw fail(res.status, res.text, "Startseite lesen");
+    if (res.status !== 401 && res.status !== 403) throw fail(res.status, res.text, "Reading home page");
   }
   const res = await getPageHtml("/");
   if (res.status !== 200) return null;
@@ -112,22 +112,22 @@ async function readHomeMarkdown() {
 }
 
 async function searchPages(query) {
-  // GET und POST /api/search liefern dieselbe JSON-Liste {title,path,excerpt}.
-  // Wiki-Go 1.9.7 indexiert die Startseite ("/") nicht (searchDocumentPath).
+  // GET and POST /api/search return the same JSON list {title,path,excerpt}.
+  // Wiki-Go 1.9.7 does not index the home page ("/") (searchDocumentPath).
   const res = await client.request("GET", "/api/search?q=" + encodeURIComponent(query), { accept: "application/json" });
-  if (res.status !== 200) throw fail(res.status, res.text, "Suche");
-  const results = parseJson(res.text, "Suche");
+  if (res.status !== 200) throw fail(res.status, res.text, "Search");
+  const results = parseJson(res.text, "search");
   const home = await readHomeMarkdown();
   return mergeHomeSearchResult(results, query, home);
 }
 
-// ---------- Schreiben (nur Modus write) ----------
+// ---------- Write (write mode only) ----------
 
 async function pageExists(docPath) {
   const res = await getSource(docPath);
   if (res.status === 200) return true;
   if (res.status === 404) return false;
-  throw fail(res.status, res.text, "Seite pruefen");
+  throw fail(res.status, res.text, "Checking page");
 }
 
 async function saveRaw(docPath, markdown) {
@@ -136,48 +136,48 @@ async function saveRaw(docPath, markdown) {
     contentType: "text/plain; charset=utf-8",
     accept: "application/json",
   });
-  if (res.status !== 200) throw fail(res.status, res.text, "Speichern");
+  if (res.status !== 200) throw fail(res.status, res.text, "Saving");
 }
 
 async function createPage(docPath, title, content) {
-  if (docPath === "/") throw new WikiGoError("Die Startseite kann nicht angelegt werden.");
+  if (docPath === "/") throw new WikiGoError("The home page cannot be created.");
   const res = await client.request("POST", "/api/document/create", {
     body: JSON.stringify({ title, path: docPath, type: "markdown" }),
     contentType: "application/json",
     accept: "application/json",
   });
-  if (res.status === 409) throw new WikiGoError(`Seite existiert schon: ${docPath}`, 409);
-  if (res.status !== 200) throw fail(res.status, res.text, "Seite anlegen");
+  if (res.status === 409) throw new WikiGoError(`Page already exists: ${docPath}`, 409);
+  if (res.status !== 200) throw fail(res.status, res.text, "Creating page");
   if (content !== undefined) {
     try {
       await saveRaw(docPath, content);
     } catch (err) {
-      throw new WikiGoError(`Seite wurde angelegt, aber der Inhalt konnte nicht gespeichert werden: ${err.message}`);
+      throw new WikiGoError(`The page was created, but its content could not be saved: ${err.message}`);
     }
   }
-  return { path: docPath, angelegt: true, inhalt_gespeichert: content !== undefined };
+  return { path: docPath, created: true, content_saved: content !== undefined };
 }
 
 async function savePage(docPath, markdown) {
   if (!(await pageExists(docPath))) {
-    throw new WikiGoError(`Seite existiert nicht: ${docPath}. Zum Anlegen create_page verwenden.`, 404);
+    throw new WikiGoError(`Page does not exist: ${docPath}. Use create_page to create it.`, 404);
   }
   await saveRaw(docPath, markdown);
-  return { path: docPath, gespeichert: true, hinweis: "Wiki-Go legt vorher automatisch eine Version an." };
+  return { path: docPath, saved: true, note: "Wiki-Go automatically creates a version first." };
 }
 
 function checkSlug(slug) {
   if (slug === undefined) return;
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug) || slug === "." || slug === "..") {
-    throw new WikiGoError("new_slug darf nur Buchstaben, Ziffern, Punkt, Unterstrich und Bindestrich enthalten.");
+    throw new WikiGoError("new_slug may only contain letters, digits, period, underscore, and hyphen.");
   }
 }
 
 async function movePage(sourcePath, targetPath, newSlug) {
   checkSlug(newSlug);
-  if (sourcePath === "/") throw new WikiGoError("Die Startseite kann nicht verschoben werden.");
+  if (sourcePath === "/") throw new WikiGoError("The home page cannot be moved.");
   if (targetPath === undefined && newSlug === undefined) {
-    throw new WikiGoError("target_parent oder new_slug angeben.");
+    throw new WikiGoError("Provide target_parent or new_slug.");
   }
   const body = { sourcePath };
   if (targetPath !== undefined) body.targetPath = targetPath;
@@ -187,23 +187,23 @@ async function movePage(sourcePath, targetPath, newSlug) {
     contentType: "application/json",
     accept: "application/json",
   });
-  if (res.status !== 200) throw fail(res.status, res.text, "Verschieben");
-  const data = parseJson(res.text, "Verschieben");
+  if (res.status !== 200) throw fail(res.status, res.text, "Moving page");
+  const data = parseJson(res.text, "move");
   return { success: data.success, oldPath: data.oldPath, newPath: data.newPath };
 }
 
 async function deletePage(docPath) {
-  if (docPath === "/") throw new WikiGoError("Die Startseite kann nicht geloescht werden.");
+  if (docPath === "/") throw new WikiGoError("The home page cannot be deleted.");
   const res = await client.request("DELETE", client.encodePath("/api/document", docPath), { accept: "application/json" });
-  if (res.status !== 200) throw fail(res.status, res.text, "Loeschen");
-  return { path: docPath, geloescht: true, hinweis: "Der Ordner der Seite samt Unterseiten, Versionen und Kommentaren ist entfernt." };
+  if (res.status !== 200) throw fail(res.status, res.text, "Deleting page");
+  return { path: docPath, deleted: true, note: "The page folder, including subpages, versions, and comments, has been removed." };
 }
 
-// ---------- MCP-Tools ----------
+// ---------- MCP tools ----------
 
 const server = new McpServer({ name: WRITE ? "wikigo-write" : "wikigo", version: "0.1.0" });
 
-const pathArg = z.string().min(1).describe('Wiki-Pfad der Seite, z. B. "/docs/example" oder "/" fuer die Startseite');
+const pathArg = z.string().min(1).describe('Wiki path of the page, for example "/docs/example", or "/" for the home page');
 
 function wrap(fn) {
   return async (args) => {
@@ -218,7 +218,7 @@ function wrap(fn) {
 server.registerTool(
   "list_pages",
   {
-    description: "Listet alle Wiki-Seiten (Pfad und Titel), die das Konto sehen darf.",
+    description: "List all wiki pages (path and title) that the account is allowed to see.",
     inputSchema: {},
     annotations: { readOnlyHint: true },
   },
@@ -229,7 +229,7 @@ server.registerTool(
   "read_page",
   {
     description:
-      "Liest eine Wiki-Seite als Markdown. Mit Editor-Konto der Quelltext, mit Viewer-Konto aus dem gerenderten HTML gewandelt.",
+      "Read a wiki page as Markdown. An editor account gets the source; a viewer account gets Markdown converted from the rendered HTML.",
     inputSchema: { path: pathArg },
     annotations: { readOnlyHint: true },
   },
@@ -239,8 +239,8 @@ server.registerTool(
 server.registerTool(
   "search_pages",
   {
-    description: "Volltextsuche in Wiki-Go. Liefert Treffer mit Titel, Pfad und Auszug.",
-    inputSchema: { query: z.string().min(1).max(500).describe("Suchbegriff") },
+    description: "Full-text search in Wiki-Go. Returns matches with title, path, and excerpt.",
+    inputSchema: { query: z.string().min(1).max(500).describe("Search query") },
     annotations: { readOnlyHint: true },
   },
   wrap(async ({ query }) => jsonResult(await searchPages(query))),
@@ -250,11 +250,11 @@ if (WRITE) {
   server.registerTool(
     "create_page",
     {
-      description: "Legt eine neue Wiki-Seite an (Fehler, wenn sie schon existiert). Optional gleich mit Markdown-Inhalt.",
+      description: "Create a new wiki page (fails if it already exists). Optionally set the Markdown content at the same time.",
       inputSchema: {
         path: pathArg,
-        title: z.string().min(1).max(300).describe("Titel der Seite (wird als Ueberschrift gesetzt, wenn kein Inhalt angegeben ist)"),
-        content: z.string().max(MAX_CONTENT_CHARS).optional().describe("Optionaler Markdown-Inhalt der neuen Seite"),
+        title: z.string().min(1).max(300).describe("Page title (used as the heading when no content is provided)"),
+        content: z.string().max(MAX_CONTENT_CHARS).optional().describe("Optional Markdown content of the new page"),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
@@ -265,10 +265,10 @@ if (WRITE) {
     "save_page",
     {
       description:
-        "Speichert den Markdown-Inhalt einer bestehenden Seite (ersetzt den ganzen Inhalt). Existiert die Seite nicht, gibt es einen Fehler.",
+        "Save the Markdown content of an existing page (replaces the entire content). Fails if the page does not exist.",
       inputSchema: {
         path: pathArg,
-        markdown: z.string().max(MAX_CONTENT_CHARS).describe("Vollstaendiger neuer Markdown-Inhalt der Seite"),
+        markdown: z.string().max(MAX_CONTENT_CHARS).describe("Complete new Markdown content of the page"),
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
@@ -279,14 +279,14 @@ if (WRITE) {
     "move_page",
     {
       description:
-        "Verschiebt eine Seite (mit Unterseiten) in einen anderen Ordner und/oder benennt sie um. Nur per Unlock freigeschaltet.",
+        "Move a page (including subpages) to another folder and/or rename it. This is a privileged operation.",
       inputSchema: {
         source_path: pathArg,
         target_parent: z
           .string()
           .optional()
-          .describe('Zielordner, z. B. "/guides" oder "/" fuer die oberste Ebene. Weglassen = gleicher Ordner.'),
-        new_slug: z.string().optional().describe("Neuer Ordnername (Slug) der Seite, ohne Schraegstriche"),
+          .describe('Destination folder, for example "/guides", or "/" for the top level. Omit to keep the same folder.'),
+        new_slug: z.string().optional().describe("New folder name (slug) of the page, without slashes"),
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
@@ -305,7 +305,7 @@ if (WRITE) {
     "delete_page",
     {
       description:
-        "Loescht eine Seite samt Unterseiten, Versionen und Kommentaren endgueltig. Nur per Unlock freigeschaltet.",
+        "Permanently delete a page, including its subpages, versions, and comments. This is a destructive operation.",
       inputSchema: { path: pathArg },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },

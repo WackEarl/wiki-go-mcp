@@ -1,13 +1,13 @@
-// Mock von Wiki-Go fuer lokale Tests. Bildet nur die benutzten Endpunkte und deren
-// Rechte nach (Quelle: leomoon-studios/wiki-go, internal/handlers, internal/routes).
+// Wiki-Go mock for local tests. Recreates only the endpoints and permissions
+// that the server uses (source: leomoon-studios/wiki-go, internal/handlers, internal/routes).
 import http from "node:http";
 import crypto from "node:crypto";
 
 export function startMock({ users, privateWiki = true } = {}) {
-  const docs = new Map(); // pfad -> markdown
-  docs.set("/", "# Startseite\n\nWillkommen im Wiki.\n");
+  const docs = new Map(); // path -> markdown
+  docs.set("/", "# Home\n\nWelcome to the wiki.\n");
   docs.set("/guides", "# Guides\n\nOverview.\n");
-  docs.set("/guides/proxy", "# Proxy\n\nProxy. Tabelle:\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n");
+  docs.set("/guides/proxy", "# Proxy\n\nProxy. Table:\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n");
   docs.set("/docs/example", "# Example\n\nSample page.\n");
   const sessions = new Map(); // token -> {username, role}
   const log = [];
@@ -45,7 +45,7 @@ export function startMock({ users, privateWiki = true } = {}) {
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
   function renderMd(md) {
-    // sehr einfache Umwandlung nur fuer den Mock
+    // very simple conversion, for the mock only
     let html = "";
     const lines = md.split("\n");
     let inTable = false;
@@ -112,7 +112,7 @@ export function startMock({ users, privateWiki = true } = {}) {
       }
       q = q.toLowerCase();
       const out = [];
-      // Wie Wiki-Go 1.9.7: die Startseite ("/") ist nicht im Suchindex.
+      // Like Wiki-Go 1.9.7: the home page ("/") is not in the search index.
       for (const [p, md] of docs) {
         if (p === "/") continue;
         if (q && md.toLowerCase().includes(q)) out.push({ title: title(md), path: p, excerpt: "..." });
@@ -123,7 +123,7 @@ export function startMock({ users, privateWiki = true } = {}) {
     if (path === "/api/documents/list") {
       if (!isEditor(s)) return json(res, 401, { success: false, message: "Unauthorized. Admin or editor access required.", documents: null });
       const listed = [...docs.keys()].filter((p) => p !== "/").map((p) => ({ title: title(docs.get(p)), path: p }));
-      // Leere Go-Slice wird als null serialisiert, nicht als [].
+      // An empty Go slice is serialized as null, not as [].
       return json(res, 200, { success: true, documents: listed.length ? listed : null });
     }
 
@@ -173,7 +173,7 @@ export function startMock({ users, privateWiki = true } = {}) {
       return json(res, 200, { success: true });
     }
 
-    // HTML-Seiten
+    // HTML pages
     if (privateWiki && !s) {
       res.writeHead(303, { Location: `/login?redirect=${encodeURIComponent(path)}` });
       return res.end();

@@ -1,7 +1,7 @@
-// HTML-Auswertung fuer Wiki-Go.
-// - Seitenliste aus der Seitenleiste (fuer das Viewer-Konto gibt es keine JSON-Liste).
-// - Seite als Markdown: Editor/Admin bekommen die Quelle ueber /api/source; Viewer bekommen
-//   das gerenderte HTML aus <div class="markdown-content"> nach Markdown gewandelt.
+// HTML helpers for Wiki-Go.
+// - Page list from the sidebar (a viewer account has no JSON list).
+// - Page as Markdown: editor/admin get the source from /api/source; viewers get
+//   the rendered HTML in <div class="markdown-content"> converted to Markdown.
 
 import { parse } from "node-html-parser";
 import TurndownService from "turndown";
@@ -20,7 +20,7 @@ function cleanText(s) {
   return s.replace(/\s+/g, " ").trim();
 }
 
-// href -> Wiki-Pfad; null, wenn es kein interner Seitenlink ist.
+// href -> wiki path; null if this is not an internal page link.
 export function hrefToDocPath(href) {
   if (!href || !href.startsWith("/") || href.startsWith("//")) return null;
   const path = href.split(/[?#]/)[0];
@@ -40,7 +40,7 @@ export function extractNavPages(html) {
   const nav = root.querySelector(".nav-items");
   const pages = [];
   const seen = new Set(["/"]);
-  pages.push({ path: "/", title: "Startseite" });
+  pages.push({ path: "/", title: "Home" });
   if (!nav) return pages;
   for (const a of nav.querySelectorAll("a[href]")) {
     const path = hrefToDocPath(a.getAttribute("href"));
