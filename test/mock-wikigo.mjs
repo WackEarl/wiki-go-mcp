@@ -10,9 +10,12 @@ export function startMock({ users, privateWiki = true } = {}) {
   docs.set("/guides/proxy", "# Proxy\n\nProxy. Table:\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n");
   docs.set("/docs/example", "# Example\n\nSample page.\n");
   const sessions = new Map(); // token -> {username, role}
+  const comments = new Map(); // logical path ("/" or "/guides/proxy") -> comment objects
   const log = [];
   let failNextWith401 = 0;
   let loginAttempts = 0;
+  let commentSeq = 0;
+  let disableComments = false;
 
   const title = (md) => (md.match(/^# (.+)$/m) || [null, ""])[1];
 
@@ -173,6 +176,84 @@ export function startMock({ users, privateWiki = true } = {}) {
       return json(res, 200, { success: true });
     }
 
+    // Comments (source: leomoon-studios/wiki-go, internal/handlers/comments.go).
+    // Homepage comments use the API path "pages/home".
+    function commentLogicalPath(raw) {
+      if (!raw) return null;
+      if (raw.includes("..")) return null;
+      const trimmed = raw.replace(/\/+$/, "");
+      if (trimmed === "pages/home") return "/";
+      return "/" + trimmed;
+    }
+    function commentFromParts(s, content) {
+      commentSeq++;
+      const ts = String(20260101000000 + commentSeq);
+      const author = String(s.username).replace(/ /g, "_");
+      return {
+        ID: `${ts}_${author}.md`,
+        Author: author,
+        Timestamp: ts,
+        TimestampUnix: Date.UTC(2026, 0, 1, 0, 0, commentSeq) / 1000,
+        Content: content,
+        RenderedHTML: `<p>${escapeHtml(content)}</p>`,
+        FormattedTime: "Jan 1, 2026 at 00:00",
+      };
+    }
+
+    if (path.startsWith("/api/comments/add/")) {
+      if (req.method !== "POST") {
+        res.writeHead(405, { Allow: "POST" });
+        return res.end("Method not allowed");
+      }
+      if (disableComments) return json(res, 403, { success: false, message: "Comments are disabled system-wide" });
+      if (!s) return json(res, 401, { success: false, message: "Authentication required" });
+      const raw = path.slice("/api/comments/add/".length);
+      const docPath = commentLogicalPath(raw);
+      if (!raw || !docPath) return json(res, 400, { success: false, message: raw ? "Invalid document path" : "Document path is required" });
+      if (!docs.has(docPath)) return json(res, 404, { success: false, message: "Document not found" });
+      let body;
+      try { body = JSON.parse((await readBody(req)) || "{}"); } catch { return json(res, 400, { success: false, message: "Invalid request body" }); }
+      if (!String(body.content ?? "").trim()) return json(res, 400, { success: false, message: "Comment content cannot be empty" });
+      const c = commentFromParts(s, body.content);
+      if (!comments.has(docPath)) comments.set(docPath, []);
+      comments.get(docPath).push(c);
+      return json(res, 200, { success: true, message: "Comment added successfully" });
+    }
+
+    if (path.startsWith("/api/comments/delete/")) {
+      if (req.method !== "DELETE") {
+        res.writeHead(405, { Allow: "DELETE" });
+        return res.end("Method not allowed");
+      }
+      if (!s) return json(res, 401, { success: false, message: "Authentication required" });
+      if (s.role !== "admin") return json(res, 403, { success: false, message: "Admin privileges required" });
+      const rest = path.slice("/api/comments/delete/".length);
+      const parts = rest.split("/");
+      if (parts.length < 2 || parts.some((x) => x === "")) return json(res, 400, { success: false, message: "Invalid request format" });
+      const commentID = parts[parts.length - 1];
+      const raw = parts.slice(0, -1).join("/");
+      const docPath = commentLogicalPath(raw);
+      if (!docPath) return json(res, 400, { success: false, message: "Invalid document path" });
+      const list = comments.get(docPath) || [];
+      const idx = list.findIndex((c) => c.ID === commentID);
+      if (idx === -1) return json(res, 500, { success: false, message: "Failed to delete comment" });
+      list.splice(idx, 1);
+      return json(res, 200, { success: true, message: "Comment deleted successfully" });
+    }
+
+    if (path.startsWith("/api/comments/")) {
+      if (req.method !== "GET") {
+        res.writeHead(405, { Allow: "GET" });
+        return res.end("Method not allowed");
+      }
+      if (disableComments) return json(res, 200, { success: true, comments: [] });
+      const raw = path.slice("/api/comments/".length);
+      const docPath = commentLogicalPath(raw);
+      if (!raw || !docPath) return json(res, 400, { success: false, message: raw ? "Invalid document path" : "Document path is required" });
+      if (privateWiki && !s) return json(res, 401, { success: false, message: "Authentication required" });
+      return json(res, 200, { success: true, comments: comments.get(docPath) || [] });
+    }
+
     // HTML pages
     if (privateWiki && !s) {
       res.writeHead(303, { Location: `/login?redirect=${encodeURIComponent(path)}` });
@@ -193,9 +274,11 @@ export function startMock({ users, privateWiki = true } = {}) {
         docs,
         log,
         sessions,
+        comments,
         expireAllSessions: () => sessions.clear(),
         failNext: (n) => { failNextWith401 = n; },
         loginAttempts: () => loginAttempts,
+        setDisableComments: (v) => { disableComments = v; },
         close: () => new Promise((r) => server.close(r)),
       });
     });
