@@ -11,8 +11,11 @@ stdio [MCP](https://modelcontextprotocol.io/) server for [Wiki-Go](https://githu
 | `list_pages` | List the wiki pages the account can see (path and title). |
 | `read_page` | Read a page as Markdown. |
 | `search_pages` | Full-text search; returns title, path, and excerpt. |
+| `list_comments` | List comments on a page (id, author, timestamp, Markdown content). |
+| `read_comment` | Read one comment by id (from the page comment list). |
+| `add_comment` | Add a Markdown comment to a page. |
 
-In read mode, `read_page` converts the rendered HTML to Markdown when the account cannot access the raw source (typical viewer role).
+In read mode, `read_page` converts the rendered HTML to Markdown when the account cannot access the raw source (typical viewer role). `add_comment` is included because Wiki-Go lets any authenticated account comment, including a viewer.
 
 ### `WIKIGO_MODE=write`
 
@@ -24,8 +27,9 @@ All of the read tools, plus:
 | `save_page` | Replace the Markdown of an existing page. |
 | `move_page` | Move or rename a page and its subpages. |
 | `delete_page` | Permanently delete a page, including subpages, versions, and comments. |
+| `delete_comment` | Delete a comment. Wiki-Go allows this only for administrator accounts; an editor account is rejected. |
 
-In write mode, `read_page` returns the Markdown source when the account is allowed to use it (typical editor or admin role). Treat write tools as privileged: `delete_page` cannot be undone.
+In write mode, `read_page` returns the Markdown source when the account is allowed to use it (typical editor or admin role). Treat write tools as privileged: `delete_page` and `delete_comment` cannot be undone. The homepage path `/` is sent to the comment API as `pages/home`.
 
 ## Environment variables
 

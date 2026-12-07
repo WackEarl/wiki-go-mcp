@@ -10,6 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const serverPath = path.join(here, "..", "server.mjs");
 const PW_VIEWER = "pw-viewer-" + Math.random().toString(36).slice(2);
 const PW_EDITOR = "pw-editor-" + Math.random().toString(36).slice(2);
+const PW_ADMIN = "pw-admin-" + Math.random().toString(36).slice(2);
 
 let passed = 0, failed = 0;
 function check(name, cond, extra = "") {
@@ -41,7 +42,11 @@ async function connect(mock, mode, extraEnv = {}) {
 const text = (r) => r.content.map((c) => c.text).join("\n");
 
 const mock = await startMock({
-  users: { viewer: { password: PW_VIEWER, role: "viewer" }, editor: { password: PW_EDITOR, role: "editor" } },
+  users: {
+    viewer: { password: PW_VIEWER, role: "viewer" },
+    editor: { password: PW_EDITOR, role: "editor" },
+    admin: { password: PW_ADMIN, role: "admin" },
+  },
 });
 
 
@@ -59,7 +64,7 @@ check("existing API hit for / is not duplicated", mergeHomeSearchResult([{ title
 console.log("== wikigo (read)");
 const r = await connect(mock, "read");
 const tools = (await r.client.listTools()).tools.map((t) => t.name).sort();
-check("read mode tools only", JSON.stringify(tools) === JSON.stringify(["list_pages", "read_page", "search_pages"]), tools.join(","));
+check("read mode tools only", JSON.stringify(tools) === JSON.stringify(["add_comment", "list_comments", "list_pages", "read_comment", "read_page", "search_pages"]), tools.join(","));
 
 let res = await r.client.callTool({ name: "list_pages", arguments: {} });
 let data = JSON.parse(text(res));
@@ -97,6 +102,62 @@ res = await r.client.callTool({ name: "search_pages", arguments: { query: "xyzdo
 data = JSON.parse(text(res));
 check("search_pages with no hits stays empty", Array.isArray(data) && data.length === 0, JSON.stringify(data));
 
+// Comments: any authenticated account may add and list (Wiki-Go viewer role included).
+res = await r.client.callTool({ name: "list_comments", arguments: { path: "/guides/proxy" } });
+data = JSON.parse(text(res));
+check("list_comments starts empty", !res.isError && data.path === "/guides/proxy" && Array.isArray(data.comments) && data.comments.length === 0, text(res));
+check("list_comments used pages path, not homepage alias", mock.log.some((l) => l === "GET /api/comments/guides/proxy"), mock.log.slice(-5).join(" | "));
+
+res = await r.client.callTool({ name: "add_comment", arguments: { path: "/guides/proxy", content: "Page outdated, see ticket 279." } });
+check("add_comment as viewer", !res.isError && JSON.parse(text(res)).added === true, text(res));
+check("add_comment posted to /api/comments/add/guides/proxy", mock.log.some((l) => l === "POST /api/comments/add/guides/proxy"), mock.log.slice(-5).join(" | "));
+
+res = await r.client.callTool({ name: "list_comments", arguments: { path: "/guides/proxy" } });
+data = JSON.parse(text(res));
+check("list_comments returns the new comment", data.comments.length === 1 && data.comments[0].author === "viewer" && data.comments[0].content === "Page outdated, see ticket 279.", JSON.stringify(data));
+check("list_comments has an id and timestamp", /^\d{14}_viewer\.md$/.test(data.comments[0].id) && typeof data.comments[0].timestamp === "string", JSON.stringify(data));
+const viewerCommentId = data.comments[0].id;
+
+res = await r.client.callTool({ name: "read_comment", arguments: { path: "/guides/proxy", comment_id: viewerCommentId } });
+data = JSON.parse(text(res));
+check("read_comment returns the same comment", !res.isError && data.comment.id === viewerCommentId && data.comment.content.includes("ticket 279"), text(res));
+
+res = await r.client.callTool({ name: "read_comment", arguments: { path: "/guides/proxy", comment_id: "20260101000099_missing.md" } });
+check("read_comment unknown id -> error", res.isError === true && /not found/i.test(text(res)), text(res));
+
+res = await r.client.callTool({ name: "read_comment", arguments: { path: "/guides/proxy", comment_id: "../secret.md" } });
+check("read_comment rejects a path-like id", res.isError === true && /Invalid comment id/.test(text(res)), text(res));
+
+res = await r.client.callTool({ name: "add_comment", arguments: { path: "/guides/proxy", content: "   " } });
+check("add_comment empty content -> error", res.isError === true && /empty/i.test(text(res)), text(res));
+
+res = await r.client.callTool({ name: "add_comment", arguments: { path: "/", content: "Home note" } });
+check("add_comment on the home page", !res.isError, text(res));
+check("home comments use pages/home", mock.log.some((l) => l === "POST /api/comments/add/pages/home"), mock.log.slice(-8).join(" | "));
+
+res = await r.client.callTool({ name: "list_comments", arguments: { path: "/" } });
+data = JSON.parse(text(res));
+check("list_comments on the home page", !res.isError && data.path === "/" && data.comments.some((c) => c.content === "Home note"), text(res));
+check("list home comments used pages/home", mock.log.some((l) => l === "GET /api/comments/pages/home"), mock.log.slice(-5).join(" | "));
+
+res = await r.client.callTool({ name: "add_comment", arguments: { path: "/does-not-exist", content: "nope" } });
+check("add_comment missing page -> error", res.isError === true && /not found/i.test(text(res)), text(res));
+
+res = await r.client.callTool({ name: "delete_comment", arguments: { path: "/guides/proxy", comment_id: viewerCommentId } });
+check("delete_comment is not available in read mode", res.isError === true, text(res));
+
+mock.setDisableComments(true);
+res = await r.client.callTool({ name: "list_comments", arguments: { path: "/guides/proxy" } });
+data = JSON.parse(text(res));
+check("list_comments when comments are disabled is empty", !res.isError && data.comments.length === 0, text(res));
+res = await r.client.callTool({ name: "add_comment", arguments: { path: "/guides/proxy", content: "blocked" } });
+check("add_comment when comments are disabled -> error", res.isError === true && /disabled/i.test(text(res)), text(res));
+mock.setDisableComments(false);
+
+res = await r.client.callTool({ name: "list_comments", arguments: { path: "/guides/proxy" } });
+data = JSON.parse(text(res));
+check("comments remain after re-enabling", data.comments.length === 1, JSON.stringify(data));
+
 // Session expires -> automatic re-login
 mock.expireAllSessions();
 res = await r.client.callTool({ name: "search_pages", arguments: { query: "proxy" } });
@@ -111,7 +172,7 @@ await r.client.close();
 console.log("== wikigo-write (write)");
 const w = await connect(mock, "write");
 const wtools = (await w.client.listTools()).tools.map((t) => t.name).sort();
-check("tools include write operations", JSON.stringify(wtools) === JSON.stringify(["create_page", "delete_page", "list_pages", "move_page", "read_page", "save_page", "search_pages"]), wtools.join(","));
+check("tools include write operations", JSON.stringify(wtools) === JSON.stringify(["add_comment", "create_page", "delete_comment", "delete_page", "list_comments", "list_pages", "move_page", "read_comment", "read_page", "save_page", "search_pages"]), wtools.join(","));
 
 res = await w.client.callTool({ name: "list_pages", arguments: {} });
 data = JSON.parse(text(res));
@@ -152,7 +213,33 @@ check("delete_page", !res.isError && !mock.docs.has("/guides/new"), text(res));
 
 res = await w.client.callTool({ name: "delete_page", arguments: { path: "/" } });
 check("delete home page -> error", res.isError === true, text(res));
+
+res = await w.client.callTool({ name: "add_comment", arguments: { path: "/docs/example", content: "Editor note" } });
+check("add_comment as editor", !res.isError, text(res));
+res = await w.client.callTool({ name: "list_comments", arguments: { path: "/docs/example" } });
+data = JSON.parse(text(res));
+const editorCommentId = data.comments[0].id;
+check("list_comments as editor sees the note", data.comments[0].author === "editor" && data.comments[0].content === "Editor note", JSON.stringify(data));
+
+res = await w.client.callTool({ name: "delete_comment", arguments: { path: "/docs/example", comment_id: editorCommentId } });
+check("delete_comment as editor -> 403 admin required", res.isError === true && /Admin privileges required/i.test(text(res)), text(res));
+check("editor delete did not remove the comment", (mock.comments.get("/docs/example") || []).some((c) => c.ID === editorCommentId));
 await w.client.close();
+
+const a = await connect(mock, "write", { WIKIGO_USER: "admin", WIKIGO_PASSWORD: PW_ADMIN });
+res = await a.client.callTool({ name: "delete_comment", arguments: { path: "/docs/example", comment_id: editorCommentId } });
+check("delete_comment as admin", !res.isError && JSON.parse(text(res)).deleted === true, text(res));
+check("admin delete used the comment API path", mock.log.some((l) => l === `DELETE /api/comments/delete/docs/example/${editorCommentId}`), mock.log.slice(-5).join(" | "));
+res = await a.client.callTool({ name: "list_comments", arguments: { path: "/docs/example" } });
+data = JSON.parse(text(res));
+check("list_comments after admin delete is empty", data.comments.length === 0, JSON.stringify(data));
+res = await a.client.callTool({ name: "delete_comment", arguments: { path: "/docs/example", comment_id: editorCommentId } });
+check("delete_comment missing comment -> error", res.isError === true, text(res));
+res = await a.client.callTool({ name: "delete_comment", arguments: { path: "/", comment_id: "20260101000001_admin.md" } });
+// Still must hit pages/home even when the comment is missing.
+check("delete_comment on the home page uses pages/home", mock.log.some((l) => l.startsWith("DELETE /api/comments/delete/pages/home/")), mock.log.slice(-5).join(" | "));
+check("no password in stderr (admin)", !a.stderr().includes(PW_ADMIN) && !a.stderr().includes(PW_EDITOR) && !a.stderr().includes(PW_VIEWER));
+await a.client.close();
 
 console.log("== Error cases");
 const bad = await connect(mock, "read", { WIKIGO_PASSWORD: "wrong-" + PW_VIEWER });

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // wiki-go-mcp: small stdio MCP server for Wiki-Go.
 // Mode is set with WIKIGO_MODE:
-//   read  -> viewer tools: list_pages, read_page, search_pages
-//   write -> also create_page, save_page, move_page, delete_page
+//   read  -> list_pages, read_page, search_pages, list_comments, read_comment, add_comment
+//   write -> also create_page, save_page, move_page, delete_page, delete_comment
 // Environment: WIKIGO_URL, WIKIGO_USER, WIKIGO_PASSWORD
 // Passwords are never printed or logged.
 
@@ -199,9 +199,83 @@ async function deletePage(docPath) {
   return { path: docPath, deleted: true, note: "The page folder, including subpages, versions, and comments, has been removed." };
 }
 
+// ---------- Comments ----------
+// Wiki-Go comment APIs (leomoon-studios/wiki-go, internal/handlers/comments.go):
+//   GET    /api/comments/{docPath}
+//   POST   /api/comments/add/{docPath}           body: { "content": "..." }
+//   DELETE /api/comments/delete/{docPath}/{id}   admin only
+// The homepage is addressed as "pages/home", not "/".
+
+const COMMENT_ID_RE = /^\d{14}_[^/\\]+\.md$/;
+const MAX_COMMENT_CHARS = 50_000;
+
+function commentsApiDocPath(docPath) {
+  return docPath === "/" ? "/pages/home" : docPath;
+}
+
+function commentsUrl(prefix, docPath, commentId) {
+  let path = client.encodePath(prefix, commentsApiDocPath(docPath));
+  if (commentId !== undefined) path += "/" + encodeURIComponent(commentId);
+  return path;
+}
+
+function normalizeCommentId(id) {
+  if (typeof id !== "string" || !COMMENT_ID_RE.test(id) || id !== id.trim()) {
+    throw new WikiGoError("Invalid comment id (expected {YYYYMMDDhhmmss}_{username}.md).");
+  }
+  return id;
+}
+
+function normalizeComment(raw) {
+  return {
+    id: raw.ID ?? raw.id,
+    author: raw.Author ?? raw.author,
+    timestamp: raw.Timestamp ?? raw.timestamp,
+    timestamp_unix: raw.TimestampUnix ?? raw.timestamp_unix,
+    content: raw.Content ?? raw.content,
+    formatted_time: raw.FormattedTime ?? raw.formatted_time,
+  };
+}
+
+async function listComments(docPath) {
+  const res = await client.request("GET", commentsUrl("/api/comments", docPath), { accept: "application/json" });
+  if (res.status !== 200) throw fail(res.status, res.text, "Listing comments");
+  const data = parseJson(res.text, "comments");
+  const list = Array.isArray(data.comments) ? data.comments : [];
+  return { path: docPath, comments: list.map(normalizeComment) };
+}
+
+async function readComment(docPath, commentId) {
+  const { comments } = await listComments(docPath);
+  const found = comments.find((c) => c.id === commentId);
+  if (!found) throw new WikiGoError(`Comment not found: ${commentId}`, 404);
+  return { path: docPath, comment: found };
+}
+
+async function addComment(docPath, content) {
+  if (typeof content !== "string" || content.trim() === "") {
+    throw new WikiGoError("Comment content cannot be empty.");
+  }
+  const res = await client.request("POST", commentsUrl("/api/comments/add", docPath), {
+    body: JSON.stringify({ content }),
+    contentType: "application/json",
+    accept: "application/json",
+  });
+  if (res.status !== 200) throw fail(res.status, res.text, "Adding comment");
+  return { path: docPath, added: true };
+}
+
+async function deleteComment(docPath, commentId) {
+  const res = await client.request("DELETE", commentsUrl("/api/comments/delete", docPath, commentId), {
+    accept: "application/json",
+  });
+  if (res.status !== 200) throw fail(res.status, res.text, "Deleting comment");
+  return { path: docPath, comment_id: commentId, deleted: true };
+}
+
 // ---------- MCP tools ----------
 
-const server = new McpServer({ name: WRITE ? "wikigo-write" : "wikigo", version: "0.1.0" });
+const server = new McpServer({ name: WRITE ? "wikigo-write" : "wikigo", version: "0.2.0" });
 
 const pathArg = z.string().min(1).describe('Wiki path of the page, for example "/docs/example", or "/" for the home page');
 
@@ -244,6 +318,47 @@ server.registerTool(
     annotations: { readOnlyHint: true },
   },
   wrap(async ({ query }) => jsonResult(await searchPages(query))),
+);
+
+const commentIdArg = z
+  .string()
+  .min(1)
+  .describe("Comment id as returned by list_comments, for example 20260102150405_username.md");
+
+server.registerTool(
+  "list_comments",
+  {
+    description: "List comments on a wiki page (id, author, timestamp, and Markdown content).",
+    inputSchema: { path: pathArg },
+    annotations: { readOnlyHint: true },
+  },
+  wrap(async ({ path }) => jsonResult(await listComments(normalizeDocPath(path)))),
+);
+
+server.registerTool(
+  "read_comment",
+  {
+    description: "Read one comment on a wiki page by id. Uses the page comment list; there is no separate Wiki-Go endpoint.",
+    inputSchema: { path: pathArg, comment_id: commentIdArg },
+    annotations: { readOnlyHint: true },
+  },
+  wrap(async ({ path, comment_id }) =>
+    jsonResult(await readComment(normalizeDocPath(path), normalizeCommentId(comment_id))),
+  ),
+);
+
+server.registerTool(
+  "add_comment",
+  {
+    description:
+      "Add a Markdown comment to a wiki page. Wiki-Go allows any authenticated account (including a viewer) to comment, so this tool is available in read and write mode.",
+    inputSchema: {
+      path: pathArg,
+      content: z.string().min(1).max(MAX_COMMENT_CHARS).describe("Markdown content of the comment"),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
+  wrap(async ({ path, content }) => jsonResult(await addComment(normalizeDocPath(path), content))),
 );
 
 if (WRITE) {
@@ -310,6 +425,19 @@ if (WRITE) {
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     wrap(async ({ path }) => jsonResult(await deletePage(normalizeDocPath(path)))),
+  );
+
+  server.registerTool(
+    "delete_comment",
+    {
+      description:
+        "Delete a comment from a wiki page. Wiki-Go allows this only for administrator accounts; an editor account is rejected with HTTP 403.",
+      inputSchema: { path: pathArg, comment_id: commentIdArg },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
+    },
+    wrap(async ({ path, comment_id }) =>
+      jsonResult(await deleteComment(normalizeDocPath(path), normalizeCommentId(comment_id))),
+    ),
   );
 }
 

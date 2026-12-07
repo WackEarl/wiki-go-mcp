@@ -1,6 +1,6 @@
 {
   "name": "wiki-go-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "stdio MCP server for Wiki-Go, with a read-only mode and a write mode",
   "type": "module",
   "main": "server.mjs",
