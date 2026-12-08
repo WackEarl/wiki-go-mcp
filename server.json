@@ -1,0 +1,55 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.WackEarl/wiki-go-mcp",
+  "title": "Wiki-Go MCP Server",
+  "description": "stdio MCP server for Wiki-Go wikis: list, read, and search pages and comments, optional write tools.",
+  "repository": {
+    "url": "https://github.com/WackEarl/wiki-go-mcp",
+    "source": "github",
+    "id": "1482704380"
+  },
+  "version": "0.2.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "wiki-go-mcp",
+      "version": "0.2.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "WIKIGO_URL",
+          "description": "Base URL of the Wiki-Go instance, for example https://wiki.example.com.",
+          "isRequired": true,
+          "format": "string"
+        },
+        {
+          "name": "WIKIGO_USER",
+          "description": "Wiki-Go username.",
+          "isRequired": true,
+          "format": "string"
+        },
+        {
+          "name": "WIKIGO_PASSWORD",
+          "description": "Wiki-Go password.",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "WIKIGO_MODE",
+          "description": "Tool set to expose: read (default) or write.",
+          "isRequired": false,
+          "format": "string",
+          "default": "read",
+          "choices": [
+            "read",
+            "write"
+          ]
+        }
+      ]
+    }
+  ]
+}
