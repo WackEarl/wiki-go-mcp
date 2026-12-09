@@ -94,5 +94,56 @@ for name, content, expected_code, fragment in CASES:
         failed += 1
         print(f"  FAIL {name}: exit {result.returncode}, output: {output.strip()}")
 
+def registry_workflow(wait=True, wait_after=False):
+    wait_step = """      - name: Wait until the npm version is available
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          until npm view "wiki-go-mcp@${version}" version >/dev/null 2>&1; do
+            sleep 15
+          done
+"""
+    publish_step = """      - name: Publish to the MCP Registry
+        run: ./mcp-publisher publish server.json
+"""
+    if wait and not wait_after:
+        body = wait_step + publish_step
+    elif wait and wait_after:
+        body = publish_step + wait_step
+    else:
+        body = publish_step
+    return f"""name: Publish
+on:
+  push:
+    tags: ["v*"]
+jobs:
+  publish-mcp-registry:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+{body}"""
+
+
+REGISTRY_CASES = [
+    ("registry job with npm wait loop before publish is accepted", registry_workflow(wait=True), 0, None),
+    ("registry job without npm wait is rejected (v0.2.1 race)", registry_workflow(wait=False), 1, "without waiting for the npm version"),
+    ("npm wait loop after registry publish is rejected", registry_workflow(wait=True, wait_after=True), 1, "without waiting for the npm version"),
+]
+
+for name, content, expected_code, fragment in REGISTRY_CASES:
+    with tempfile.NamedTemporaryFile("w", suffix=".yml", delete=False) as fh:
+        fh.write(content)
+        path = fh.name
+    result = subprocess.run([sys.executable, CHECK, path], capture_output=True, text=True)
+    os.unlink(path)
+    output = result.stdout + result.stderr
+    if result.returncode == expected_code and (fragment is None or fragment in output):
+        passed += 1
+        print(f"  ok   {name}")
+    else:
+        failed += 1
+        print(f"  FAIL {name}: exit {result.returncode}, output: {output.strip()}")
+
 print(f"\nResult: {passed} ok, {failed} failed")
 sys.exit(0 if failed == 0 else 1)
