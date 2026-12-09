@@ -51,7 +51,7 @@ WIKIGO_URL=https://wiki.example.com \
 WIKIGO_USER=your-username \
 WIKIGO_PASSWORD=your-password \
 WIKIGO_MODE=read \
-npx -y github:WackEarl/wiki-go-mcp#v0.1.0
+npx -y wiki-go-mcp
 ```
 
 For write access, set `WIKIGO_MODE=write` and use an account that can edit pages.
@@ -65,7 +65,7 @@ Example for a client that starts MCP servers from a JSON config (Claude Desktop,
   "mcpServers": {
     "wiki-go": {
       "command": "npx",
-      "args": ["-y", "github:WackEarl/wiki-go-mcp#v0.1.0"],
+      "args": ["-y", "wiki-go-mcp"],
       "env": {
         "WIKIGO_URL": "https://wiki.example.com",
         "WIKIGO_USER": "your-username",
@@ -75,7 +75,7 @@ Example for a client that starts MCP servers from a JSON config (Claude Desktop,
     },
     "wiki-go-write": {
       "command": "npx",
-      "args": ["-y", "github:WackEarl/wiki-go-mcp#v0.1.0"],
+      "args": ["-y", "wiki-go-mcp"],
       "env": {
         "WIKIGO_URL": "https://wiki.example.com",
         "WIKIGO_USER": "your-editor-username",
@@ -86,6 +86,12 @@ Example for a client that starts MCP servers from a JSON config (Claude Desktop,
   }
 }
 ```
+
+## MCP Registry
+
+The server is prepared for the official [MCP Registry](https://registry.modelcontextprotocol.io/) under the name `io.github.WackEarl/wiki-go-mcp`. [`server.json`](server.json) describes the npm package and its environment variables. The npm package carries the matching `mcpName`, which lets the registry verify that the package belongs to this server.
+
+Pushing a release tag `vX.Y.Z` runs [`.github/workflows/publish.yml`](.github/workflows/publish.yml). It checks that the tag, `package.json`, and `server.json` use the same version, publishes `wiki-go-mcp` to npm through npm trusted publishing (GitHub OIDC), and then publishes `server.json` to the MCP Registry (GitHub OIDC). No registry tokens are stored in the repository.
 
 ## Development
 

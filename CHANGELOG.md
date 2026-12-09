@@ -2,6 +2,10 @@
 
 ## [0.2.0] - unreleased
 
+- Add `server.json` and `mcpName` in `package.json` for the official MCP Registry (`io.github.WackEarl/wiki-go-mcp`).
+- Add a `publish.yml` workflow that publishes the npm package and the MCP Registry entry on a release tag, using GitHub OIDC.
+- Validate `server.json` and check that the tag, `package.json`, and `server.json` agree in CI.
+
 - Add comment tools, matching the Wiki-Go comment API:
   - `list_comments` and `read_comment` in both modes (`GET /api/comments/{path}`).
   - `add_comment` in both modes (`POST /api/comments/add/{path}`), because any authenticated Wiki-Go account may comment.
