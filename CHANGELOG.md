@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.1] - unreleased
+
+- Fix npm trusted publishing: remove `registry-url` from the npm publish job in `publish.yml`, ensure npm >= 11.5.1, and check for the GitHub OIDC environment before publishing.
+- Check in CI that publish workflows are set up for npm Trusted Publishing via OIDC.
+
 ## [0.2.0] - unreleased
 
 - Add `server.json` and `mcpName` in `package.json` for the official MCP Registry (`io.github.WackEarl/wiki-go-mcp`).

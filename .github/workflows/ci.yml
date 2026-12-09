@@ -26,6 +26,8 @@ jobs:
       - run: npm test
       - name: Check registry metadata consistency
         run: node scripts/check-registry-metadata.mjs
+      - name: Check publish workflows for npm Trusted Publishing (OIDC)
+        run: python3 scripts/check-publish-workflow.py
 
   registry-metadata:
     runs-on: ubuntu-latest
