@@ -275,7 +275,7 @@ async function deleteComment(docPath, commentId) {
 
 // ---------- MCP tools ----------
 
-const server = new McpServer({ name: WRITE ? "wikigo-write" : "wikigo", version: "0.2.0" });
+const server = new McpServer({ name: WRITE ? "wikigo-write" : "wikigo", version: "0.2.1" });
 
 const pathArg = z.string().min(1).describe('Wiki path of the page, for example "/docs/example", or "/" for the home page');
 

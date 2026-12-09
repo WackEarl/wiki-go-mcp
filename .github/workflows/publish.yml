@@ -40,15 +40,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # No registry-url here: with registry-url and no NODE_AUTH_TOKEN, setup-node
+      # writes an _authToken placeholder into .npmrc, which keeps npm from using
+      # Trusted Publishing via OIDC (publish then fails with 404).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
-          registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - run: npm ci
+      - name: Ensure npm supports Trusted Publishing (npm >= 11.5.1)
+        run: |
+          set -euo pipefail
+          current="$(npm --version)"
+          echo "bundled npm: ${current}"
+          lowest="$(printf '%s\n' 11.5.1 "$current" | sort -V | sed -n 1p)"
+          if [ "$lowest" != "11.5.1" ]; then
+            npm install -g npm@latest
+          fi
+          echo "npm used for publish: $(npm --version)"
+      - name: Check OIDC environment for Trusted Publishing
+        run: |
+          set -euo pipefail
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+            echo "::error::GitHub OIDC token request variables are missing. The job needs 'permissions: id-token: write'."
+            exit 1
+          fi
+          echo "GitHub OIDC token request variables are available."
       - name: Publish to npm
         run: |
           set -euo pipefail
+          unset NODE_AUTH_TOKEN NPM_TOKEN
           version="$(node -p "require('./package.json').version")"
           if npm view "wiki-go-mcp@${version}" version >/dev/null 2>&1; then
             echo "wiki-go-mcp@${version} is already on npm, skipping npm publish."

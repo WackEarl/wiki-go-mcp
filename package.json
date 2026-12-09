@@ -1,7 +1,7 @@
 {
   "name": "wiki-go-mcp",
   "mcpName": "io.github.WackEarl/wiki-go-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "stdio MCP server for Wiki-Go, with a read-only mode and a write mode",
   "type": "module",
   "main": "server.mjs",
@@ -18,9 +18,10 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "test": "node test/mcp-test.mjs && node test/registry-metadata-test.mjs",
+    "test": "node test/mcp-test.mjs && node test/registry-metadata-test.mjs && python3 test/publish-workflow-test.py",
     "start": "node server.mjs",
-    "check:registry": "node scripts/check-registry-metadata.mjs"
+    "check:registry": "node scripts/check-registry-metadata.mjs",
+    "check:publish-workflow": "python3 scripts/check-publish-workflow.py"
   },
   "engines": {
     "node": ">=20"
