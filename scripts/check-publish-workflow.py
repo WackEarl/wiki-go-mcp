@@ -20,6 +20,9 @@ import sys
 import yaml
 
 PUBLISH_RE = re.compile(r"\bnpm\s+(stage\s+)?publish\b")
+REGISTRY_PUBLISH_RE = re.compile(r"\bmcp-publisher\s+publish\b")
+NPM_VIEW_RE = re.compile(r"\bnpm\s+view\b")
+LOOP_RE = re.compile(r"^\s*(until|while)\b", re.MULTILINE)
 TOKEN_ENV = ("NODE_AUTH_TOKEN", "NPM_TOKEN")
 
 
@@ -84,7 +87,29 @@ def check_workflow(path):
                     "'registry-url' but no NODE_AUTH_TOKEN. setup-node writes an _authToken placeholder "
                     "into .npmrc that blocks npm Trusted Publishing (OIDC). Remove 'registry-url'."
                 )
+    for job_name, job in jobs.items():
+        if isinstance(job, dict):
+            errors.extend(check_registry_wait(path, job_name, job.get("steps") or []))
     return errors
+
+
+def check_registry_wait(path, job_name, steps):
+    """A job that publishes to the MCP Registry must first wait until the npm
+    version is available, because npm can take a few minutes to serve a freshly
+    published version and the registry rejects unknown npm versions (HTTP 400)."""
+    runs = [str(step.get("run", "")) if isinstance(step, dict) else "" for step in steps]
+    registry_idx = [i for i, run in enumerate(runs) if REGISTRY_PUBLISH_RE.search(run)]
+    if not registry_idx:
+        return []
+    first_registry = registry_idx[0]
+    for run in runs[:first_registry]:
+        if NPM_VIEW_RE.search(run) and LOOP_RE.search(run):
+            return []
+    return [
+        f"{path}: job '{job_name}' publishes to the MCP Registry without waiting for the npm "
+        "version. Add a step before 'mcp-publisher publish' that polls 'npm view <package>@<version>' "
+        "in an until/while loop."
+    ]
 
 
 def main(argv):

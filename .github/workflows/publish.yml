@@ -108,5 +108,27 @@ jobs:
         run: ./mcp-publisher validate server.json
       - name: Authenticate to the MCP Registry
         run: ./mcp-publisher login github-oidc
+      # npm can take a few minutes to serve a freshly published version. The MCP
+      # Registry checks that the npm version in server.json exists, so wait for it.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+          package-manager-cache: false
+      - name: Wait until the npm version is available
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          deadline=$((SECONDS + 300))
+          attempt=1
+          until npm view "wiki-go-mcp@${version}" version >/dev/null 2>&1; do
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::wiki-go-mcp@${version} did not appear on npm within 5 minutes."
+              exit 1
+            fi
+            echo "wiki-go-mcp@${version} is not on npm yet (attempt ${attempt}), waiting 15s..."
+            attempt=$((attempt + 1))
+            sleep 15
+          done
+          echo "wiki-go-mcp@${version} is available on npm."
       - name: Publish to the MCP Registry
         run: ./mcp-publisher publish server.json
